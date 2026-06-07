@@ -1,0 +1,45 @@
+.env
+!.env-example
+
+# Go build artifacts
+bin/
+dist/
+build/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.a
+*.o
+*.obj
+*.test
+*.out
+coverage.out
+
+# Go workspace files
+go.work.sum
+
+# Test and coverage output
+coverage/
+cover.out
+coverage.txt
+
+# Dependency directories
+vendor/
+
+# IDE and editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Legacy reference module
+weather
+
+plans/*
