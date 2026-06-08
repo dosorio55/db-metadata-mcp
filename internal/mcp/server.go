@@ -58,7 +58,7 @@ func (s *Server) registerTools() {
 		Annotations: readonly,
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
 		result, err := s.handlers.ListSchemas(ctx)
-		return nil, result, err
+		return nil, metadata.ListSchemasResponse{Schemas: result}, err
 	})
 
 	sdkmcp.AddTool(s.server, &sdkmcp.Tool{
@@ -67,7 +67,7 @@ func (s *Server) registerTools() {
 		Annotations: readonly,
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, input metadata.ListTablesRequest) (*sdkmcp.CallToolResult, any, error) {
 		result, err := s.handlers.ListTables(ctx, input)
-		return nil, result, err
+		return nil, metadata.ListTablesResponse{Tables: result}, err
 	})
 
 	sdkmcp.AddTool(s.server, &sdkmcp.Tool{
@@ -85,7 +85,7 @@ func (s *Server) registerTools() {
 		Annotations: readonly,
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, input metadata.GetTableRelationshipsRequest) (*sdkmcp.CallToolResult, any, error) {
 		result, err := s.handlers.GetTableRelationships(ctx, input)
-		return nil, result, err
+		return nil, metadata.GetTableRelationshipsResponse{Relationships: result}, err
 	})
 }
 

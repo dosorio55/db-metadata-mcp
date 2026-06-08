@@ -18,15 +18,15 @@ func ToolSpecs() []ToolSpec {
 	return []ToolSpec{
 		{
 			Name:        ToolListSchemas,
-			Description: "Return allowed non-system schemas as []metadata.SchemaSummary.",
+			Description: "Return allowed non-system schemas as {schemas: []metadata.SchemaSummary}.",
 			InputSchema: "{}",
-			OutputShape: "[]metadata.SchemaSummary",
+			OutputShape: "{schemas: []metadata.SchemaSummary}",
 		},
 		{
 			Name:        ToolListTables,
-			Description: "Return allowed tables for a schema as []metadata.TableSummary.",
+			Description: "Return allowed tables for a schema as {tables: []metadata.TableSummary}.",
 			InputSchema: "{schema:string}",
-			OutputShape: "[]metadata.TableSummary",
+			OutputShape: "{tables: []metadata.TableSummary}",
 		},
 		{
 			Name:        ToolDescribeTable,
@@ -36,9 +36,9 @@ func ToolSpecs() []ToolSpec {
 		},
 		{
 			Name:        ToolGetTableRelationships,
-			Description: "Return foreign-key relationships as []metadata.TableRelationship.",
+			Description: "Return foreign-key relationships as {relationships: []metadata.TableRelationship}.",
 			InputSchema: "{schema:string,table:string}",
-			OutputShape: "[]metadata.TableRelationship",
+			OutputShape: "{relationships: []metadata.TableRelationship}",
 		},
 	}
 }
