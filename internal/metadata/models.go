@@ -4,10 +4,18 @@ type SchemaSummary struct {
 	Name string `json:"name"`
 }
 
+type ListSchemasResponse struct {
+	Schemas []SchemaSummary `json:"schemas"`
+}
+
 type TableSummary struct {
 	Schema string `json:"schema"`
 	Name   string `json:"name"`
 	Type   string `json:"type"`
+}
+
+type ListTablesResponse struct {
+	Tables []TableSummary `json:"tables"`
 }
 
 type ColumnDescription struct {
@@ -47,6 +55,10 @@ type TableRelationship struct {
 	TargetSchema   string   `json:"target_schema"`
 	TargetTable    string   `json:"target_table"`
 	TargetColumns  []string `json:"target_columns"`
+}
+
+type GetTableRelationshipsResponse struct {
+	Relationships []TableRelationship `json:"relationships"`
 }
 
 type ListTablesRequest struct {
