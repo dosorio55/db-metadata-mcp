@@ -1,26 +1,27 @@
 package config
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestLoadFromEnvParsesRequiredConfigAndDefaults(t *testing.T) {
-	t.Setenv(EnvDBURL, " postgres://user:pass@localhost/db ")
-	t.Setenv(EnvSchemaAllowlist, "public, app")
+func TestLoadFromEnvParsesStoreDrivenConfigAndDefaults(t *testing.T) {
+	t.Setenv(EnvStorePath, " /tmp/registry.sqlite ")
 	t.Setenv(EnvServerName, "")
 	t.Setenv(EnvMaxQueryTimeoutMS, "")
-	t.Setenv(EnvLogLevel, "")
+	t.Setenv(EnvDefaultMaxConns, "")
+	t.Setenv(EnvLogLevel, " debug ")
+	t.Setenv("DB_URL", "postgres://legacy:secret@localhost/db")
+	t.Setenv("DB_SCHEMA_ALLOWLIST", "public")
 
 	cfg, err := LoadFromEnv()
 	if err != nil {
 		t.Fatalf("LoadFromEnv() error = %v", err)
 	}
 
-	if cfg.DBURL != "postgres://user:pass@localhost/db" {
-		t.Fatalf("DBURL was not trimmed/loaded: %q", cfg.DBURL)
+	if cfg.StorePath != "/tmp/registry.sqlite" {
+		t.Fatalf("StorePath = %q, want trimmed path", cfg.StorePath)
 	}
 	if cfg.ServerName != DefaultServerName {
 		t.Fatalf("ServerName = %q, want %q", cfg.ServerName, DefaultServerName)
@@ -28,65 +29,28 @@ func TestLoadFromEnvParsesRequiredConfigAndDefaults(t *testing.T) {
 	if cfg.QueryTimeout != time.Duration(DefaultMaxQueryTimeoutMS)*time.Millisecond {
 		t.Fatalf("QueryTimeout = %v, want %dms", cfg.QueryTimeout, DefaultMaxQueryTimeoutMS)
 	}
-	if !cfg.SchemaAllowlist.Permits("public") || !cfg.SchemaAllowlist.Permits("app") {
-		t.Fatalf("allowlist did not permit configured schemas: %#v", cfg.SchemaAllowlist)
+	if cfg.DefaultMaxConns != DefaultMaxConns {
+		t.Fatalf("DefaultMaxConns = %d, want %d", cfg.DefaultMaxConns, DefaultMaxConns)
+	}
+	if cfg.LogLevel != "debug" {
+		t.Fatalf("LogLevel = %q, want debug", cfg.LogLevel)
 	}
 }
 
-func TestLoadFromEnvRequiresDBURL(t *testing.T) {
-	t.Setenv(EnvDBURL, "")
-	t.Setenv(EnvSchemaAllowlist, "public")
-	t.Setenv(EnvServerName, "")
-	t.Setenv(EnvMaxQueryTimeoutMS, "")
+func TestLoadFromEnvRequiresStorePath(t *testing.T) {
+	t.Setenv(EnvStorePath, "")
 
 	_, err := LoadFromEnv()
-	if err == nil || !strings.Contains(err.Error(), EnvDBURL) {
-		t.Fatalf("LoadFromEnv() error = %v, want %s required error", err, EnvDBURL)
+	if err == nil || !strings.Contains(err.Error(), EnvStorePath) {
+		t.Fatalf("LoadFromEnv() error = %v, want %s required error", err, EnvStorePath)
 	}
 }
 
-func TestLoadFromEnvRequiresSchemaAllowlist(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		set  bool
-		val  string
-	}{
-		{name: "missing", set: false},
-		{name: "empty", set: true, val: "  "},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(EnvDBURL, "postgres://user:pass@localhost/db")
-			t.Setenv(EnvServerName, "")
-			t.Setenv(EnvMaxQueryTimeoutMS, "")
-			if tt.set {
-				t.Setenv(EnvSchemaAllowlist, tt.val)
-			} else {
-				old, ok := os.LookupEnv(EnvSchemaAllowlist)
-				if err := os.Unsetenv(EnvSchemaAllowlist); err != nil {
-					t.Fatalf("Unsetenv(%s): %v", EnvSchemaAllowlist, err)
-				}
-				t.Cleanup(func() {
-					if ok {
-						_ = os.Setenv(EnvSchemaAllowlist, old)
-					} else {
-						_ = os.Unsetenv(EnvSchemaAllowlist)
-					}
-				})
-			}
-
-			_, err := LoadFromEnv()
-			if err == nil || !strings.Contains(err.Error(), EnvSchemaAllowlist) {
-				t.Fatalf("LoadFromEnv() error = %v, want %s required error", err, EnvSchemaAllowlist)
-			}
-		})
-	}
-}
-
-func TestLoadFromEnvParsesExplicitTimeoutAndServerName(t *testing.T) {
-	t.Setenv(EnvDBURL, "postgres://user:pass@localhost/db")
-	t.Setenv(EnvSchemaAllowlist, "*")
+func TestLoadFromEnvParsesExplicitTimeoutServerNameAndDefaultMaxConns(t *testing.T) {
+	t.Setenv(EnvStorePath, "/tmp/registry.sqlite")
 	t.Setenv(EnvServerName, "metadata-dev")
 	t.Setenv(EnvMaxQueryTimeoutMS, "1250")
+	t.Setenv(EnvDefaultMaxConns, "9")
 
 	cfg, err := LoadFromEnv()
 	if err != nil {
@@ -98,6 +62,19 @@ func TestLoadFromEnvParsesExplicitTimeoutAndServerName(t *testing.T) {
 	}
 	if cfg.QueryTimeout != 1250*time.Millisecond {
 		t.Fatalf("QueryTimeout = %v, want 1250ms", cfg.QueryTimeout)
+	}
+	if cfg.DefaultMaxConns != 9 {
+		t.Fatalf("DefaultMaxConns = %d, want 9", cfg.DefaultMaxConns)
+	}
+}
+
+func TestLoadFromEnvRejectsInvalidDefaultMaxConns(t *testing.T) {
+	t.Setenv(EnvStorePath, "/tmp/registry.sqlite")
+	t.Setenv(EnvDefaultMaxConns, "0")
+
+	_, err := LoadFromEnv()
+	if err == nil || !strings.Contains(err.Error(), EnvDefaultMaxConns) {
+		t.Fatalf("LoadFromEnv() error = %v, want %s validation error", err, EnvDefaultMaxConns)
 	}
 }
 

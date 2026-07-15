@@ -5,35 +5,35 @@ import (
 	"fmt"
 	"strings"
 
-	"db-metadata-mcp/internal/db"
 	"db-metadata-mcp/internal/metadata"
+	"db-metadata-mcp/internal/registry"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type Server struct {
-	name       string
-	handlers   Handlers
-	repository db.MetadataRepository
-	server     *sdkmcp.Server
+	name     string
+	handlers Handlers
+	registry *registry.DatabaseRegistry
+	server   *sdkmcp.Server
 }
 
-func NewServer(name string, repository db.MetadataRepository) (*Server, error) {
+func NewServer(name string, registry *registry.DatabaseRegistry) (*Server, error) {
 	if strings.TrimSpace(name) == "" {
 		return nil, fmt.Errorf("server name is required")
 	}
-	if repository == nil {
-		return nil, fmt.Errorf("metadata repository is required")
+	if registry == nil {
+		return nil, fmt.Errorf("database registry is required")
 	}
 
-	handlers := NewHandlers(repository)
+	handlers := NewHandlers(registry)
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: name}, nil)
 
 	s := &Server{
-		name:       name,
-		handlers:   handlers,
-		repository: repository,
-		server:     server,
+		name:     name,
+		handlers: handlers,
+		registry: registry,
+		server:   server,
 	}
 
 	s.registerTools()
@@ -51,13 +51,54 @@ func (s *Server) registerTools() {
 		IdempotentHint: true,
 		OpenWorldHint:  boolPtr(false),
 	}
+	mutating := &sdkmcp.ToolAnnotations{
+		ReadOnlyHint:   false,
+		IdempotentHint: false,
+		OpenWorldHint:  boolPtr(false),
+	}
+
+	sdkmcp.AddTool(s.server, &sdkmcp.Tool{
+		Name:        ToolListRegisteredDatabases,
+		Description: "List registered databases visible to MCP without connection URLs.",
+		Annotations: readonly,
+	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
+		result, err := s.handlers.ListRegisteredDatabases(ctx)
+		return nil, result, err
+	})
+
+	sdkmcp.AddTool(s.server, &sdkmcp.Tool{
+		Name:        ToolListMountedDatabases,
+		Description: "List currently mounted databases without connection URLs.",
+		Annotations: readonly,
+	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
+		result, err := s.handlers.ListMountedDatabases(ctx)
+		return nil, result, err
+	})
+
+	sdkmcp.AddTool(s.server, &sdkmcp.Tool{
+		Name:        ToolMountDatabase,
+		Description: "Mount an enabled supported database by db_id.",
+		Annotations: mutating,
+	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, input metadata.MountDatabaseRequest) (*sdkmcp.CallToolResult, any, error) {
+		result, err := s.handlers.MountDatabase(ctx, input)
+		return nil, result, err
+	})
+
+	sdkmcp.AddTool(s.server, &sdkmcp.Tool{
+		Name:        ToolUnmountDatabase,
+		Description: "Unmount a mounted database by db_id.",
+		Annotations: mutating,
+	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, input metadata.UnmountDatabaseRequest) (*sdkmcp.CallToolResult, any, error) {
+		result, err := s.handlers.UnmountDatabase(ctx, input)
+		return nil, result, err
+	})
 
 	sdkmcp.AddTool(s.server, &sdkmcp.Tool{
 		Name:        ToolListSchemas,
-		Description: "List allowed non-system schemas visible to the configured database user.",
+		Description: "List allowed non-system schemas visible to the requested mounted database.",
 		Annotations: readonly,
-	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
-		result, err := s.handlers.ListSchemas(ctx)
+	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, input metadata.ListSchemasRequest) (*sdkmcp.CallToolResult, any, error) {
+		result, err := s.handlers.ListSchemas(ctx, input)
 		return nil, metadata.ListSchemasResponse{Schemas: result}, err
 	})
 

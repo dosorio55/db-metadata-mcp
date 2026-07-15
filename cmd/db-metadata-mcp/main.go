@@ -6,8 +6,10 @@ import (
 	"os"
 
 	"db-metadata-mcp/internal/config"
-	"db-metadata-mcp/internal/db"
+	"db-metadata-mcp/internal/dbdrivers"
 	internalmcp "db-metadata-mcp/internal/mcp"
+	"db-metadata-mcp/internal/registry"
+	"db-metadata-mcp/internal/store"
 )
 
 func main() {
@@ -24,14 +26,24 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	pool, err := db.NewPool(ctx, cfg)
+	databaseStore, err := store.OpenSQLiteDatabaseStore(ctx, cfg.StorePath)
 	if err != nil {
-		return fmt.Errorf("open metadata pool: %w", err)
+		return fmt.Errorf("open database store: %w", err)
 	}
-	defer pool.Close()
+	defer databaseStore.Close()
 
-	repository := db.NewCatalogRepository(pool, cfg.QueryTimeout, cfg.SchemaAllowlist)
-	server, err := internalmcp.NewServer(cfg.ServerName, repository)
+	factory := dbdrivers.NewPostgresFactory(cfg.QueryTimeout, cfg.DefaultMaxConns)
+	databaseRegistry, err := registry.NewDatabaseRegistry(databaseStore, factory)
+	if err != nil {
+		return fmt.Errorf("build database registry: %w", err)
+	}
+	defer databaseRegistry.Close()
+
+	if err := databaseRegistry.MountStartupDatabases(ctx); err != nil {
+		return fmt.Errorf("mount startup databases: %w", err)
+	}
+
+	server, err := internalmcp.NewServer(cfg.ServerName, databaseRegistry)
 	if err != nil {
 		return fmt.Errorf("build mcp server: %w", err)
 	}
