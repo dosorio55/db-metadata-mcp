@@ -1,6 +1,4 @@
 .git
 .gitignore
-.env
-.env.*
 bin/
 plans/

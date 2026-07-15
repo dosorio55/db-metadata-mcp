@@ -25,9 +25,9 @@ func TestValidateIdentifierRejectsMalformedOrSuspiciousInput(t *testing.T) {
 }
 
 func TestValidateSchemaAndTableAccessEnforcesAllowlistAndSystemExclusion(t *testing.T) {
-	allowlist, err := config.ParseSchemaAllowlist("public,app")
+	allowlist, err := config.ParseSchemaAllowlistEntries([]string{"public", "app"})
 	if err != nil {
-		t.Fatalf("ParseSchemaAllowlist() error = %v", err)
+		t.Fatalf("ParseSchemaAllowlistEntries() error = %v", err)
 	}
 
 	if err := ValidateTableAccess(allowlist, "app", "orders"); err != nil {

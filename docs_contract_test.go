@@ -8,7 +8,7 @@ import (
 
 func TestDocsReflectMCPMetadataContract(t *testing.T) {
 	readme := readText(t, "README.md")
-	envExample := readText(t, ".env-example")
+	example := readText(t, "db-metadata-mcp.json.example")
 	gitignore := readText(t, ".gitignore")
 
 	for _, required := range []string{
@@ -18,21 +18,20 @@ func TestDocsReflectMCPMetadataContract(t *testing.T) {
 		"Schema/table inputs must be validated",
 		"Metadata queries must use bounded timeouts",
 		"MCP client config example",
-		"DB_URL",
-		"DB_SCHEMA_ALLOWLIST",
-		"DB_MAX_QUERY_TIMEOUT_MS",
+		"db-metadata-mcp.json",
+		"Database connection URLs are configuration-only",
 	} {
 		if !strings.Contains(readme, required) {
 			t.Fatalf("README.md missing contract text %q", required)
 		}
 	}
 
-	for _, tool := range []string{"list_schemas", "list_tables", "describe_table", "get_table_relationships"} {
+	for _, tool := range []string{"list_databases", "list_schemas", "list_tables", "describe_table", "get_table_relationships"} {
 		if !strings.Contains(readme, "`"+tool+"`") {
 			t.Fatalf("README.md missing documented tool %q", tool)
 		}
 	}
-	for _, forbiddenTool := range []string{"get_table_ddl", "execute_sql", "query_sql", "weather"} {
+	for _, forbiddenTool := range []string{"get_table_ddl", "execute_sql", "query_sql"} {
 		if strings.Contains(strings.ToLower(readme), "`"+forbiddenTool+"`") {
 			t.Fatalf("README.md documents forbidden/out-of-scope tool %q", forbiddenTool)
 		}
@@ -41,13 +40,13 @@ func TestDocsReflectMCPMetadataContract(t *testing.T) {
 		t.Fatalf("README.md still contains TODO text instead of finalized run/setup docs")
 	}
 
-	for _, required := range []string{"DB_URL=", "DB_SCHEMA_ALLOWLIST=", "MCP_SERVER_NAME=db-metadata-mcp", "DB_MAX_QUERY_TIMEOUT_MS=3000"} {
-		if !strings.Contains(envExample, required) {
-			t.Fatalf(".env-example missing %q", required)
+	for _, required := range []string{"serverName", "databases", "name", "url", "schemaAllowlist", "maxQueryTimeoutMs"} {
+		if !strings.Contains(example, required) {
+			t.Fatalf("db-metadata-mcp.json.example missing %q", required)
 		}
 	}
-	if !strings.Contains(gitignore, ".env") || !strings.Contains(gitignore, "!.env-example") {
-		t.Fatalf(".gitignore must ignore .env while keeping .env-example committed")
+	if !strings.Contains(gitignore, "db-metadata-mcp.json") || !strings.Contains(gitignore, "!db-metadata-mcp.json.example") {
+		t.Fatalf(".gitignore must ignore db-metadata-mcp.json while keeping db-metadata-mcp.json.example committed")
 	}
 }
 

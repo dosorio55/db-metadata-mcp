@@ -1,5 +1,14 @@
 package metadata
 
+type DatabaseSummary struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+type ListDatabasesResponse struct {
+	Databases []DatabaseSummary `json:"databases"`
+}
+
 type SchemaSummary struct {
 	Name string `json:"name"`
 }
@@ -61,16 +70,23 @@ type GetTableRelationshipsResponse struct {
 	Relationships []TableRelationship `json:"relationships"`
 }
 
+type ListSchemasRequest struct {
+	Database string `json:"database"`
+}
+
 type ListTablesRequest struct {
-	Schema string `json:"schema"`
+	Database string `json:"database"`
+	Schema   string `json:"schema"`
 }
 
 type DescribeTableRequest struct {
-	Schema string `json:"schema"`
-	Table  string `json:"table"`
+	Database string `json:"database"`
+	Schema   string `json:"schema"`
+	Table    string `json:"table"`
 }
 
 type GetTableRelationshipsRequest struct {
-	Schema string `json:"schema"`
-	Table  string `json:"table"`
+	Database string `json:"database"`
+	Schema   string `json:"schema"`
+	Table    string `json:"table"`
 }

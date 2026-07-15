@@ -14,11 +14,11 @@ import (
 type Server struct {
 	name       string
 	handlers   Handlers
-	repository db.MetadataRepository
+	repository db.MultiDatabaseMetadataRepository
 	server     *sdkmcp.Server
 }
 
-func NewServer(name string, repository db.MetadataRepository) (*Server, error) {
+func NewServer(name string, repository db.MultiDatabaseMetadataRepository) (*Server, error) {
 	if strings.TrimSpace(name) == "" {
 		return nil, fmt.Errorf("server name is required")
 	}
@@ -53,11 +53,20 @@ func (s *Server) registerTools() {
 	}
 
 	sdkmcp.AddTool(s.server, &sdkmcp.Tool{
-		Name:        ToolListSchemas,
-		Description: "List allowed non-system schemas visible to the configured database user.",
+		Name:        ToolListDatabases,
+		Description: "List configured databases by safe name and optional description. Database URLs are never returned.",
 		Annotations: readonly,
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
-		result, err := s.handlers.ListSchemas(ctx)
+		result, err := s.handlers.ListDatabases(ctx)
+		return nil, metadata.ListDatabasesResponse{Databases: result}, err
+	})
+
+	sdkmcp.AddTool(s.server, &sdkmcp.Tool{
+		Name:        ToolListSchemas,
+		Description: "List allowed non-system schemas visible to the selected configured database user.",
+		Annotations: readonly,
+	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, input metadata.ListSchemasRequest) (*sdkmcp.CallToolResult, any, error) {
+		result, err := s.handlers.ListSchemas(ctx, input)
 		return nil, metadata.ListSchemasResponse{Schemas: result}, err
 	})
 

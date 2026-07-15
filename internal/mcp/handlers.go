@@ -8,15 +8,19 @@ import (
 )
 
 type Handlers struct {
-	repository db.MetadataRepository
+	repository db.MultiDatabaseMetadataRepository
 }
 
-func NewHandlers(repository db.MetadataRepository) Handlers {
+func NewHandlers(repository db.MultiDatabaseMetadataRepository) Handlers {
 	return Handlers{repository: repository}
 }
 
-func (h Handlers) ListSchemas(ctx context.Context) ([]metadata.SchemaSummary, error) {
-	return h.repository.ListSchemas(ctx)
+func (h Handlers) ListDatabases(ctx context.Context) ([]metadata.DatabaseSummary, error) {
+	return h.repository.ListDatabases(ctx)
+}
+
+func (h Handlers) ListSchemas(ctx context.Context, request metadata.ListSchemasRequest) ([]metadata.SchemaSummary, error) {
+	return h.repository.ListSchemas(ctx, request)
 }
 
 func (h Handlers) ListTables(ctx context.Context, request metadata.ListTablesRequest) ([]metadata.TableSummary, error) {

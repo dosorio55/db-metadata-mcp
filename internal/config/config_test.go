@@ -2,144 +2,384 @@ package config
 
 import (
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestLoadFromEnvParsesRequiredConfigAndDefaults(t *testing.T) {
-	t.Setenv(EnvDBURL, " postgres://user:pass@localhost/db ")
-	t.Setenv(EnvSchemaAllowlist, "public, app")
-	t.Setenv(EnvServerName, "")
-	t.Setenv(EnvMaxQueryTimeoutMS, "")
-	t.Setenv(EnvLogLevel, "")
-
-	cfg, err := LoadFromEnv()
-	if err != nil {
-		t.Fatalf("LoadFromEnv() error = %v", err)
-	}
-
-	if cfg.DBURL != "postgres://user:pass@localhost/db" {
-		t.Fatalf("DBURL was not trimmed/loaded: %q", cfg.DBURL)
-	}
-	if cfg.ServerName != DefaultServerName {
-		t.Fatalf("ServerName = %q, want %q", cfg.ServerName, DefaultServerName)
-	}
-	if cfg.QueryTimeout != time.Duration(DefaultMaxQueryTimeoutMS)*time.Millisecond {
-		t.Fatalf("QueryTimeout = %v, want %dms", cfg.QueryTimeout, DefaultMaxQueryTimeoutMS)
-	}
-	if !cfg.SchemaAllowlist.Permits("public") || !cfg.SchemaAllowlist.Permits("app") {
-		t.Fatalf("allowlist did not permit configured schemas: %#v", cfg.SchemaAllowlist)
-	}
-}
-
-func TestLoadFromEnvRequiresDBURL(t *testing.T) {
-	t.Setenv(EnvDBURL, "")
-	t.Setenv(EnvSchemaAllowlist, "public")
-	t.Setenv(EnvServerName, "")
-	t.Setenv(EnvMaxQueryTimeoutMS, "")
-
-	_, err := LoadFromEnv()
-	if err == nil || !strings.Contains(err.Error(), EnvDBURL) {
-		t.Fatalf("LoadFromEnv() error = %v, want %s required error", err, EnvDBURL)
-	}
-}
-
-func TestLoadFromEnvRequiresSchemaAllowlist(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		set  bool
-		val  string
-	}{
-		{name: "missing", set: false},
-		{name: "empty", set: true, val: "  "},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(EnvDBURL, "postgres://user:pass@localhost/db")
-			t.Setenv(EnvServerName, "")
-			t.Setenv(EnvMaxQueryTimeoutMS, "")
-			if tt.set {
-				t.Setenv(EnvSchemaAllowlist, tt.val)
-			} else {
-				old, ok := os.LookupEnv(EnvSchemaAllowlist)
-				if err := os.Unsetenv(EnvSchemaAllowlist); err != nil {
-					t.Fatalf("Unsetenv(%s): %v", EnvSchemaAllowlist, err)
-				}
-				t.Cleanup(func() {
-					if ok {
-						_ = os.Setenv(EnvSchemaAllowlist, old)
-					} else {
-						_ = os.Unsetenv(EnvSchemaAllowlist)
-					}
-				})
+func TestLoadFromFileRequiresOwnerOnlyPermissions(t *testing.T) {
+	validJSON := `{
+		"serverName": "test",
+		"databases": [
+			{
+				"name": "demo",
+				"url": "postgres://localhost/db",
+				"schemaAllowlist": ["public"]
 			}
+		]
+	}`
 
-			_, err := LoadFromEnv()
-			if err == nil || !strings.Contains(err.Error(), EnvSchemaAllowlist) {
-				t.Fatalf("LoadFromEnv() error = %v, want %s required error", err, EnvSchemaAllowlist)
+	tests := []struct {
+		name string
+		perm os.FileMode
+	}{
+		{name: "0644", perm: 0o644},
+		{name: "0640", perm: 0o640},
+		{name: "0660", perm: 0o660},
+		{name: "0622", perm: 0o622},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeFile(t, validJSON, tt.perm)
+
+			_, err := LoadFromFile(path)
+			if err == nil || !strings.Contains(err.Error(), "permissions must not allow group or other access") {
+				t.Fatalf("LoadFromFile() error = %v, want permission error", err)
+			}
+		})
+	}
+
+	t.Run("0600", func(t *testing.T) {
+		path := writeFile(t, validJSON, 0o600)
+
+		cfg, err := LoadFromFile(path)
+		if err != nil {
+			t.Fatalf("LoadFromFile() error = %v", err)
+		}
+		if cfg.ServerName != "test" {
+			t.Fatalf("ServerName = %q, want test", cfg.ServerName)
+		}
+	})
+}
+
+func TestLoadFromFileRejectsUnknownFields(t *testing.T) {
+	path := writeFile(t, `{
+		"serverName": "test",
+		"unknownTopLevel": true,
+		"databases": [
+			{
+				"name": "demo",
+				"url": "postgres://localhost/db",
+				"schemaAllowlist": ["public"],
+				"unknownDbField": 1
+			}
+		]
+	}`, 0o600)
+
+	_, err := LoadFromFile(path)
+	if err == nil || !strings.Contains(err.Error(), "unknown field") {
+		t.Fatalf("LoadFromFile() error = %v, want unknown field error", err)
+	}
+}
+
+func TestLoadFromFileRejectsInvalidJSON(t *testing.T) {
+	for _, contents := range []string{
+		`not json`,
+		`{"serverName": "test", "databases": [`,
+		`{"serverName": "test"}{"serverName": "test2"}`,
+	} {
+		t.Run(contents, func(t *testing.T) {
+			path := writeFile(t, contents, 0o600)
+
+			_, err := LoadFromFile(path)
+			if err == nil || !strings.Contains(err.Error(), "parse") {
+				t.Fatalf("LoadFromFile() error = %v, want parse error", err)
 			}
 		})
 	}
 }
 
-func TestLoadFromEnvParsesExplicitTimeoutAndServerName(t *testing.T) {
-	t.Setenv(EnvDBURL, "postgres://user:pass@localhost/db")
-	t.Setenv(EnvSchemaAllowlist, "*")
-	t.Setenv(EnvServerName, "metadata-dev")
-	t.Setenv(EnvMaxQueryTimeoutMS, "1250")
+func TestLoadFromFileRejectsNonRegularFile(t *testing.T) {
+	dir := t.TempDir()
 
-	cfg, err := LoadFromEnv()
-	if err != nil {
-		t.Fatalf("LoadFromEnv() error = %v", err)
-	}
-
-	if cfg.ServerName != "metadata-dev" {
-		t.Fatalf("ServerName = %q, want metadata-dev", cfg.ServerName)
-	}
-	if cfg.QueryTimeout != 1250*time.Millisecond {
-		t.Fatalf("QueryTimeout = %v, want 1250ms", cfg.QueryTimeout)
+	_, err := LoadFromFile(dir)
+	if err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Fatalf("LoadFromFile() error = %v, want regular file error", err)
 	}
 }
 
-func TestParseSchemaAllowlistWildcardPermitsOnlyNonSystemSchemas(t *testing.T) {
-	allowlist, err := ParseSchemaAllowlist(" * ")
+func TestNormalizeFileConfigValid(t *testing.T) {
+	cfg, err := NormalizeFileConfig(FileConfig{
+		ServerName:        " demo-server ",
+		LogLevel:          " debug ",
+		MaxQueryTimeoutMS: 1500,
+		Databases: []DatabaseFileConfig{
+			{
+				Name:            " demo ",
+				Description:     " Demo DB ",
+				URL:             " postgres://user:pass@localhost/db ",
+				SchemaAllowlist: []string{" public ", "app"},
+			},
+			{
+				Name:            "prod",
+				URL:             "postgres://localhost/prod",
+				SchemaAllowlist: []string{"*"},
+			},
+		},
+	})
 	if err != nil {
-		t.Fatalf("ParseSchemaAllowlist() error = %v", err)
+		t.Fatalf("NormalizeFileConfig() error = %v", err)
 	}
 
-	if !allowlist.IsWildcard() || !allowlist.Permits("public") {
-		t.Fatalf("wildcard allowlist did not permit non-system schema: %#v", allowlist)
+	if cfg.ServerName != "demo-server" {
+		t.Fatalf("ServerName = %q, want demo-server", cfg.ServerName)
 	}
-	for _, schema := range []string{"", "pg_catalog", "information_schema", "pg_temp_1"} {
-		if allowlist.Permits(schema) {
-			t.Fatalf("wildcard allowlist permitted system/empty schema %q", schema)
+	if cfg.LogLevel != "debug" {
+		t.Fatalf("LogLevel = %q, want debug", cfg.LogLevel)
+	}
+	if cfg.MaxQueryTimeoutMS != 1500 {
+		t.Fatalf("MaxQueryTimeoutMS = %d, want 1500", cfg.MaxQueryTimeoutMS)
+	}
+	if cfg.QueryTimeout != 1500*time.Millisecond {
+		t.Fatalf("QueryTimeout = %v, want 1500ms", cfg.QueryTimeout)
+	}
+	if len(cfg.Databases) != 2 {
+		t.Fatalf("Databases length = %d, want 2", len(cfg.Databases))
+	}
+
+	demo := cfg.Databases[0]
+	if demo.Name != "demo" || demo.Description != "Demo DB" || demo.URL != "postgres://user:pass@localhost/db" {
+		t.Fatalf("demo DatabaseConfig = %+v, want trimmed name/description/url", demo)
+	}
+	if !demo.SchemaAllowlist.Permits("public") || !demo.SchemaAllowlist.Permits("app") {
+		t.Fatalf("demo allowlist did not permit configured schemas: %#v", demo.SchemaAllowlist)
+	}
+	if demo.SchemaAllowlist.IsWildcard() {
+		t.Fatalf("demo allowlist unexpectedly wildcard")
+	}
+
+	prod := cfg.Databases[1]
+	if prod.Name != "prod" {
+		t.Fatalf("prod DatabaseConfig.Name = %q, want prod", prod.Name)
+	}
+	if !prod.SchemaAllowlist.IsWildcard() {
+		t.Fatalf("prod allowlist was not wildcard")
+	}
+}
+
+func TestNormalizeFileConfigDefaultsTimeout(t *testing.T) {
+	cfg, err := NormalizeFileConfig(FileConfig{
+		ServerName: "test",
+		Databases: []DatabaseFileConfig{
+			{Name: "demo", URL: "postgres://localhost/db", SchemaAllowlist: []string{"public"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("NormalizeFileConfig() error = %v", err)
+	}
+	if cfg.MaxQueryTimeoutMS != DefaultMaxQueryTimeoutMS {
+		t.Fatalf("MaxQueryTimeoutMS = %d, want default %d", cfg.MaxQueryTimeoutMS, DefaultMaxQueryTimeoutMS)
+	}
+}
+
+func TestNormalizeFileConfigRejectsInvalidServerName(t *testing.T) {
+	_, err := NormalizeFileConfig(FileConfig{
+		ServerName: "",
+		Databases:  []DatabaseFileConfig{{Name: "demo", URL: "postgres://localhost/db", SchemaAllowlist: []string{"public"}}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "serverName is required") {
+		t.Fatalf("NormalizeFileConfig() error = %v, want serverName required error", err)
+	}
+}
+
+func TestNormalizeFileConfigRejectsInvalidTimeout(t *testing.T) {
+	for _, timeout := range []int{-1, -100} {
+		t.Run("negative_"+strconv.Itoa(timeout), func(t *testing.T) {
+			_, err := NormalizeFileConfig(FileConfig{
+				ServerName:        "test",
+				MaxQueryTimeoutMS: timeout,
+				Databases:         []DatabaseFileConfig{{Name: "demo", URL: "postgres://localhost/db", SchemaAllowlist: []string{"public"}}},
+			})
+			if err == nil || !strings.Contains(err.Error(), "maxQueryTimeoutMs must be greater than zero") {
+				t.Fatalf("NormalizeFileConfig() error = %v, want timeout error", err)
+			}
+		})
+	}
+
+	t.Run("too large", func(t *testing.T) {
+		_, err := NormalizeFileConfig(FileConfig{
+			ServerName:        "test",
+			MaxQueryTimeoutMS: int(^uint64(0) >> 1),
+			Databases:         []DatabaseFileConfig{{Name: "demo", URL: "postgres://localhost/db", SchemaAllowlist: []string{"public"}}},
+		})
+		if err == nil || !strings.Contains(err.Error(), "maxQueryTimeoutMs is too large") {
+			t.Fatalf("NormalizeFileConfig() error = %v, want too large error", err)
+		}
+	})
+}
+
+func TestNormalizeFileConfigRejectsInvalidDatabases(t *testing.T) {
+	base := func() FileConfig {
+		return FileConfig{
+			ServerName: "test",
+			Databases:  []DatabaseFileConfig{{Name: "demo", URL: "postgres://localhost/db", SchemaAllowlist: []string{"public"}}},
 		}
 	}
-}
 
-func TestParseSchemaAllowlistTrimsAndDeduplicatesNamedSchemas(t *testing.T) {
-	allowlist, err := ParseSchemaAllowlist(" public, app,public ")
-	if err != nil {
-		t.Fatalf("ParseSchemaAllowlist() error = %v", err)
+	tests := []struct {
+		name string
+		cfg  FileConfig
+		want string
+	}{
+		{
+			name: "no databases",
+			cfg: FileConfig{
+				ServerName: "test",
+				Databases:  []DatabaseFileConfig{},
+			},
+			want: "databases must include at least one database",
+		},
+		{
+			name: "invalid database name",
+			cfg: FileConfig{
+				ServerName: "test",
+				Databases:  []DatabaseFileConfig{{Name: "1demo", URL: "postgres://localhost/db", SchemaAllowlist: []string{"public"}}},
+			},
+			want: "database name",
+		},
+		{
+			name: "duplicate database name",
+			cfg: FileConfig{
+				ServerName: "test",
+				Databases: []DatabaseFileConfig{
+					{Name: "demo", URL: "postgres://localhost/db1", SchemaAllowlist: []string{"public"}},
+					{Name: "demo", URL: "postgres://localhost/db2", SchemaAllowlist: []string{"app"}},
+				},
+			},
+			want: "database name \"demo\" is duplicated",
+		},
+		{
+			name: "missing database url",
+			cfg: FileConfig{
+				ServerName: "test",
+				Databases:  []DatabaseFileConfig{{Name: "demo", URL: "", SchemaAllowlist: []string{"public"}}},
+			},
+			want: "database \"demo\" url is required",
+		},
+		{
+			name: "empty schemaAllowlist",
+			cfg: func() FileConfig {
+				cfg := base()
+				cfg.Databases[0].SchemaAllowlist = []string{}
+				return cfg
+			}(),
+			want: "schemaAllowlist is required",
+		},
+		{
+			name: "empty schema entry",
+			cfg: func() FileConfig {
+				cfg := base()
+				cfg.Databases[0].SchemaAllowlist = []string{"public", ""}
+				return cfg
+			}(),
+			want: "empty schema entry",
+		},
+		{
+			name: "system schema",
+			cfg: func() FileConfig {
+				cfg := base()
+				cfg.Databases[0].SchemaAllowlist = []string{"pg_catalog"}
+				return cfg
+			}(),
+			want: "system schema",
+		},
+		{
+			name: "invalid schema pattern",
+			cfg: func() FileConfig {
+				cfg := base()
+				cfg.Databases[0].SchemaAllowlist = []string{"schema-name"}
+				return cfg
+			}(),
+			want: "invalid schema name",
+		},
+		{
+			name: "wildcard combined",
+			cfg: func() FileConfig {
+				cfg := base()
+				cfg.Databases[0].SchemaAllowlist = []string{"*", "public"}
+				return cfg
+			}(),
+			want: "wildcard cannot be combined",
+		},
+		{
+			name: "duplicate schema entry",
+			cfg: func() FileConfig {
+				cfg := base()
+				cfg.Databases[0].SchemaAllowlist = []string{"public", "public"}
+				return cfg
+			}(),
+			want: "duplicate schema",
+		},
 	}
 
-	if allowlist.IsWildcard() {
-		t.Fatalf("named allowlist unexpectedly marked wildcard")
-	}
-	if got, want := allowlist.Schemas, []string{"public", "app"}; len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
-		t.Fatalf("Schemas = %#v, want %#v", got, want)
-	}
-	if allowlist.Permits("other") {
-		t.Fatalf("named allowlist permitted unconfigured schema")
-	}
-}
-
-func TestParseSchemaAllowlistRejectsUnsafeEntries(t *testing.T) {
-	for _, raw := range []string{"", "public,", "public,,app", "pg_catalog", "information_schema", "pg_toast", "pg_temp_1"} {
-		t.Run(raw, func(t *testing.T) {
-			if _, err := ParseSchemaAllowlist(raw); err == nil {
-				t.Fatalf("ParseSchemaAllowlist(%q) succeeded, want error", raw)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NormalizeFileConfig(tt.cfg)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("NormalizeFileConfig() error = %v, want %q", err, tt.want)
 			}
 		})
 	}
+}
+
+func TestConfigErrorsDoNotLeakSecrets(t *testing.T) {
+	secretURL := "postgres://user:super-secret-password@localhost:5432/db"
+	cfg := FileConfig{
+		ServerName: "test",
+		Databases: []DatabaseFileConfig{
+			{
+				Name:            "demo",
+				URL:             secretURL,
+				SchemaAllowlist: []string{"public", "public"},
+			},
+		},
+	}
+
+	_, err := NormalizeFileConfig(cfg)
+	if err == nil {
+		t.Fatalf("NormalizeFileConfig() succeeded, want error")
+	}
+	if strings.Contains(err.Error(), secretURL) {
+		t.Fatalf("NormalizeFileConfig() leaked URL in error: %v", err)
+	}
+	if strings.Contains(err.Error(), "super-secret-password") {
+		t.Fatalf("NormalizeFileConfig() leaked password in error: %v", err)
+	}
+
+	path := writeFile(t, `{
+		"serverName": "test",
+		"databases": [
+			{
+				"name": "demo",
+				"url": "`+secretURL+`",
+				"schemaAllowlist": ["public", "public"]
+			}
+		]
+	}`, 0o600)
+
+	_, err = LoadFromFile(path)
+	if err == nil {
+		t.Fatalf("LoadFromFile() succeeded, want error")
+	}
+	if strings.Contains(err.Error(), secretURL) {
+		t.Fatalf("LoadFromFile() leaked URL in error: %v", err)
+	}
+	if strings.Contains(err.Error(), "super-secret-password") {
+		t.Fatalf("LoadFromFile() leaked password in error: %v", err)
+	}
+}
+
+func writeFile(t *testing.T, contents string, perm os.FileMode) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "db-metadata-mcp.json")
+	if err := os.WriteFile(path, []byte(contents), perm); err != nil {
+		t.Fatalf("write test config: %v", err)
+	}
+	// WriteFile applies the process umask, so set the exact mode under test.
+	if err := os.Chmod(path, perm); err != nil {
+		t.Fatalf("chmod test config: %v", err)
+	}
+	return path
 }
