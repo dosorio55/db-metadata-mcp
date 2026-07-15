@@ -2,11 +2,13 @@ package config
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
 
-// Q: why this? whjy not allowing this schema?
+var schemaNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 var systemSchemas = []string{
 	"information_schema",
 	"pg_catalog",
@@ -18,34 +20,48 @@ type SchemaAllowlist struct {
 	Schemas             []string
 }
 
-func ParseSchemaAllowlist(raw string) (SchemaAllowlist, error) {
-	trimmed := strings.TrimSpace(raw)
+// ParseSchemaAllowlistEntries returns a SchemaAllowlist from JSON schemaAllowlist entries.
+// Contract: ["*"] means all visible non-system schemas; otherwise each entry is a concrete non-system schema name.
+func ParseSchemaAllowlistEntries(entries []string) (SchemaAllowlist, error) {
+	if len(entries) == 0 {
+		return SchemaAllowlist{}, fmt.Errorf("schemaAllowlist is required")
+	}
 
-	if trimmed == "" {
-		return SchemaAllowlist{}, fmt.Errorf("DB_SCHEMA_ALLOWLIST is required")
+	trimmed := strings.TrimSpace(entries[0])
+	if len(entries) == 1 && trimmed == "" {
+		return SchemaAllowlist{}, fmt.Errorf("schemaAllowlist is required")
 	}
 
 	if trimmed == "*" {
+		if len(entries) > 1 {
+			return SchemaAllowlist{}, fmt.Errorf("schemaAllowlist wildcard cannot be combined with schema names")
+		}
 		return SchemaAllowlist{IncludeAllNonSystem: true}, nil
 	}
 
-	parts := strings.Split(trimmed, ",")
-	schemas := make([]string, 0, len(parts))
+	schemas := make([]string, 0, len(entries))
 	seen := map[string]struct{}{}
 
-	for _, part := range parts {
+	for _, part := range entries {
 		schema := strings.TrimSpace(part)
 
 		if schema == "" {
-			return SchemaAllowlist{}, fmt.Errorf("DB_SCHEMA_ALLOWLIST contains an empty schema entry")
+			return SchemaAllowlist{}, fmt.Errorf("schemaAllowlist contains an empty schema entry")
+		}
+
+		if schema == "*" {
+			return SchemaAllowlist{}, fmt.Errorf("schemaAllowlist wildcard cannot be combined with schema names")
 		}
 
 		if IsSystemSchema(schema) {
-			return SchemaAllowlist{}, fmt.Errorf("DB_SCHEMA_ALLOWLIST cannot include system schema %q", schema)
+			return SchemaAllowlist{}, fmt.Errorf("schemaAllowlist cannot include system schema %q", schema)
+		}
+		if !schemaNamePattern.MatchString(schema) {
+			return SchemaAllowlist{}, fmt.Errorf("schemaAllowlist contains invalid schema name %q", schema)
 		}
 
 		if _, ok := seen[schema]; ok {
-			continue
+			return SchemaAllowlist{}, fmt.Errorf("schemaAllowlist contains duplicate schema %q", schema)
 		}
 
 		seen[schema] = struct{}{}
@@ -53,7 +69,7 @@ func ParseSchemaAllowlist(raw string) (SchemaAllowlist, error) {
 	}
 
 	if len(schemas) == 0 {
-		return SchemaAllowlist{}, fmt.Errorf("DB_SCHEMA_ALLOWLIST must include at least one schema")
+		return SchemaAllowlist{}, fmt.Errorf("schemaAllowlist must include at least one schema")
 	}
 
 	return SchemaAllowlist{Schemas: schemas}, nil

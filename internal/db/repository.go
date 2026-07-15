@@ -18,6 +18,14 @@ type MetadataRepository interface {
 	GetTableRelationships(ctx context.Context, request metadata.GetTableRelationshipsRequest) ([]metadata.TableRelationship, error)
 }
 
+type MultiDatabaseMetadataRepository interface {
+	ListDatabases(ctx context.Context) ([]metadata.DatabaseSummary, error)
+	ListSchemas(ctx context.Context, request metadata.ListSchemasRequest) ([]metadata.SchemaSummary, error)
+	ListTables(ctx context.Context, request metadata.ListTablesRequest) ([]metadata.TableSummary, error)
+	DescribeTable(ctx context.Context, request metadata.DescribeTableRequest) (metadata.TableDescription, error)
+	GetTableRelationships(ctx context.Context, request metadata.GetTableRelationshipsRequest) ([]metadata.TableRelationship, error)
+}
+
 type CatalogRepository struct {
 	pool      *pgxpool.Pool
 	timeout   time.Duration

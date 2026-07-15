@@ -1,0 +1,13 @@
+{
+  "serverName": "db-metadata-mcp-demo",
+  "logLevel": "info",
+  "maxQueryTimeoutMs": 3000,
+  "databases": [
+    {
+      "name": "demo",
+      "description": "Local Docker demo database",
+      "url": "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable",
+      "schemaAllowlist": ["app"]
+    }
+  ]
+}

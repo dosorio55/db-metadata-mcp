@@ -11,9 +11,11 @@ Read-only MCP server for PostgreSQL schema metadata over stdio.
 - Schema/table inputs must be validated before DB access.
 - Metadata queries must use bounded timeouts.
 - Only allowlisted schemas are exposed.
+- Database connection URLs are configuration-only and are never exposed through MCP tools.
 
 ## Available tools
 
+- `list_databases`
 - `list_schemas`
 - `list_tables`
 - `describe_table`
@@ -25,15 +27,17 @@ Read-only MCP server for PostgreSQL schema metadata over stdio.
 - Returning table rows.
 - Applying schema changes.
 - Supporting non-PostgreSQL databases in v1.
+- Cross-database relationship discovery.
 
 ## Local setup
 
-1. Copy `.env-example` to `.env`.
-2. Set `DB_URL` to a PostgreSQL connection string with read-only catalog access.
-3. Set `DB_SCHEMA_ALLOWLIST` to `*` or a comma-separated schema list.
-4. Optionally set `MCP_SERVER_NAME`, `DB_MAX_QUERY_TIMEOUT_MS`, and `LOG_LEVEL`.
+1. Copy `db-metadata-mcp.json.example` next to the built executable as `db-metadata-mcp.json`.
+2. Restrict the config to its owner with `chmod 600 db-metadata-mcp.json` on systems with Unix permission bits.
+3. Set each database `url` to a PostgreSQL connection string with read-only catalog access.
+4. Set each database `schemaAllowlist` to `["*"]` or a list of schema names.
+5. Set `serverName`, `logLevel`, and `maxQueryTimeoutMs` in the JSON file.
 
-`DB_SCHEMA_ALLOWLIST` is required. `*` means all visible non-system schemas.
+Each database `name` must be unique and safe for MCP input. `"*"` means all visible non-system schemas.
 
 ## Demo database with Docker
 
@@ -102,24 +106,21 @@ docker compose start db
 
 ## Run
 
-Run from the repo root:
-
-```bash
-go run ./cmd/db-metadata-mcp
-```
-
-Build a binary:
+Build a binary and place `db-metadata-mcp.json` next to it:
 
 ```bash
 go build -o bin/db-metadata-mcp ./cmd/db-metadata-mcp
+cp db-metadata-mcp.json.example bin/db-metadata-mcp.json
+chmod 600 bin/db-metadata-mcp.json
 ./bin/db-metadata-mcp
 ```
 
 For the seeded demo DB in Docker, use:
 
 ```bash
-cp .env.demo .env
 go build -o bin/db-metadata-mcp ./cmd/db-metadata-mcp
+cp db-metadata-mcp.json.example bin/db-metadata-mcp.json
+chmod 600 bin/db-metadata-mcp.json
 ./bin/db-metadata-mcp
 ```
 
@@ -133,13 +134,10 @@ Example:
 {
   "mcpServers": {
     "db-metadata-mcp-demo": {
-      "command": "/absolute/path/to/db-model-access/bin/db-metadata-mcp",
-      "env": {
-        "DB_URL": "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable",
-        "DB_SCHEMA_ALLOWLIST": "app",
-        "MCP_SERVER_NAME": "db-metadata-mcp-demo",
-        "DB_MAX_QUERY_TIMEOUT_MS": "3000"
-      }
+      "type": "local",
+      "command": [
+        "/absolute/path/to/db-metadata-mcp/bin/db-metadata-mcp"
+      ]
     }
   }
 }
@@ -147,21 +145,22 @@ Example:
 
 Once connected, try these tools against the seeded schema:
 
-- `list_schemas`
-- `list_tables` with `schema=app`
-- `describe_table` with `schema=app`, `table=books`
-- `get_table_relationships` with `schema=app`, `table=reviews`
+- `list_databases`
+- `list_schemas` with `database=demo`
+- `list_tables` with `database=demo`, `schema=app`
+- `describe_table` with `database=demo`, `schema=app`, `table=books`
+- `get_table_relationships` with `database=demo`, `schema=app`, `table=reviews`
 
 ## Tool behavior
 
-- `list_schemas`: returns `{ "schemas": [...] }` for allowed non-system schemas.
-- `list_tables`: requires `schema` and returns `{ "tables": [...] }` for tables/views in that schema.
-- `describe_table`: requires `schema` and `table` and returns normalized table metadata.
-- `get_table_relationships`: requires `schema` and `table` and returns `{ "relationships": [...] }` for foreign-key relationships.
+- `list_databases`: returns `{ "databases": [{ "name": "...", "description": "..." }] }` and never returns URLs.
+- `list_schemas`: requires `database` and returns `{ "schemas": [...] }` for allowed non-system schemas.
+- `list_tables`: requires `database` and `schema` and returns `{ "tables": [...] }` for tables/views in that schema.
+- `describe_table`: requires `database`, `schema`, and `table` and returns normalized table metadata.
+- `get_table_relationships`: requires `database`, `schema`, and `table` and returns `{ "relationships": [...] }` for same-database foreign-key relationships.
 
 ## Notes
 
 - Transport: `github.com/modelcontextprotocol/go-sdk` stdio server.
 - Database driver: `github.com/jackc/pgx/v5/pgxpool`.
-- `.env` is ignored; `.env-example` stays committed.
-- `weather/` remains out of the root app surface.
+- `db-metadata-mcp.json` is ignored; `db-metadata-mcp.json.example` stays committed.

@@ -19,18 +19,21 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	cfg, err := config.LoadFromEnv()
+	cfg, err := config.LoadAdjacentToExecutable()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	pool, err := db.NewPool(ctx, cfg)
+	pools, err := db.NewPoolCache(cfg)
 	if err != nil {
-		return fmt.Errorf("open metadata pool: %w", err)
+		return fmt.Errorf("build pool cache: %w", err)
 	}
-	defer pool.Close()
+	defer func() { _ = pools.Close() }()
 
-	repository := db.NewCatalogRepository(pool, cfg.QueryTimeout, cfg.SchemaAllowlist)
+	repository, err := db.NewMultiDatabaseCatalog(cfg, pools)
+	if err != nil {
+		return fmt.Errorf("build metadata catalog: %w", err)
+	}
 	server, err := internalmcp.NewServer(cfg.ServerName, repository)
 	if err != nil {
 		return fmt.Errorf("build mcp server: %w", err)

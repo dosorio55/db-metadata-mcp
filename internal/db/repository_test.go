@@ -15,9 +15,9 @@ import (
 )
 
 func TestCatalogRepositoryRejectsInvalidOrDisallowedInputsBeforeDBAccess(t *testing.T) {
-	allowlist, err := config.ParseSchemaAllowlist("public,app")
+	allowlist, err := config.ParseSchemaAllowlistEntries([]string{"public", "app"})
 	if err != nil {
-		t.Fatalf("ParseSchemaAllowlist() error = %v", err)
+		t.Fatalf("ParseSchemaAllowlistEntries() error = %v", err)
 	}
 	repo := NewCatalogRepository(nil, time.Second, allowlist)
 	ctx := context.Background()
@@ -78,9 +78,9 @@ func TestCatalogRepositoryOptionalPostgresMetadataMapping(t *testing.T) {
 		_, _ = pool.Exec(context.Background(), fmt.Sprintf("DROP SCHEMA IF EXISTS %s CASCADE", schema))
 	})
 
-	allowlist, err := config.ParseSchemaAllowlist(schema)
+	allowlist, err := config.ParseSchemaAllowlistEntries([]string{schema})
 	if err != nil {
-		t.Fatalf("ParseSchemaAllowlist() error = %v", err)
+		t.Fatalf("ParseSchemaAllowlistEntries() error = %v", err)
 	}
 	repo := NewCatalogRepository(pool, 3*time.Second, allowlist)
 
@@ -119,13 +119,13 @@ func TestCatalogRepositoryOptionalPostgresMetadataMapping(t *testing.T) {
 
 func TestCatalogQueriesRemainReadOnlyParameterizedCatalogQueries(t *testing.T) {
 	queries := map[string]string{
-		"ListSchemasQuery":                ListSchemasQuery,
-		"ListTablesQuery":                 ListTablesQuery,
-		"DescribeTableColumnsQuery":       DescribeTableColumnsQuery,
-		"DescribeTableConstraintsQuery":   DescribeTableConstraintsQuery,
-		"DescribeTableIndexesQuery":       DescribeTableIndexesQuery,
-		"TableRelationshipsQuery":         TableRelationshipsQuery,
-		"TableExistsQuery":                TableExistsQuery,
+		"ListSchemasQuery":              ListSchemasQuery,
+		"ListTablesQuery":               ListTablesQuery,
+		"DescribeTableColumnsQuery":     DescribeTableColumnsQuery,
+		"DescribeTableConstraintsQuery": DescribeTableConstraintsQuery,
+		"DescribeTableIndexesQuery":     DescribeTableIndexesQuery,
+		"TableRelationshipsQuery":       TableRelationshipsQuery,
+		"TableExistsQuery":              TableExistsQuery,
 	}
 	for name, query := range queries {
 		t.Run(name, func(t *testing.T) {
